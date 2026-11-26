@@ -13,6 +13,19 @@ docker compose up -d
 La primera vez se crean todas las tablas (`db/init.sql`) y se cargan los datos iniciales.
 También se crea la red de Docker `oykos_net`, que usa el contenedor de la API.
 
+### Migraciones
+`init.sql` solo corre cuando la base se crea por primera vez. Para que una base que ya
+existía quede al día, el servicio `migrate` (contenedor `oykos_db_migrate`) aplica todos los
+archivos de `db/migrations/` en orden **cada vez** que se corre `docker compose up -d`, y
+luego termina. Las migraciones son idempotentes, así que no pasa nada si se aplican varias veces.
+
+```bash
+docker logs oykos_db_migrate   # debe terminar con "Migraciones al día"
+```
+
+Para agregar un cambio al esquema: actualizar `db/init.sql` (bases nuevas) y crear
+`db/migrations/00N_descripcion.sql` con `IF NOT EXISTS` (bases existentes).
+
 ## Datos de conexión
 | Dato       | Valor       |
 |------------|-------------|
@@ -46,6 +59,8 @@ Todos con la contraseña `Oykos-Demo-2026!`
 | `taxes`                  | Predial y valorización (sobre un hogar) y vehicular (sobre un vehículo) |
 | `alert_rules`, `notifications` | Umbrales de consumo/valor y las alertas que generan        |
 | `incidents`, `incident_logs`   | Reclamos a las empresas y su bitácora de estados           |
+| `recovery_requests`      | Solicitudes de recuperación de cuenta que revisa un admin (solo se guarda el hash del código) |
+| `admin_audit_log`        | Bitácora de las acciones de los admins (suspender, reactivar, borrar, aprobar o rechazar recuperaciones) |
 
 Las reglas que deben cumplirse siempre también están en la base: `CHECK` de rangos y
 estados, llaves foráneas con `ON DELETE CASCADE` y restricciones `UNIQUE`. Si el código
