@@ -19,6 +19,10 @@ CREATE TABLE users (
     phone          VARCHAR(20),
     password_hash  VARCHAR(255) NOT NULL,
     role           VARCHAR(10)  NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+    -- Una cuenta suspendida no puede iniciar sesión (la suspende un admin)
+    status             VARCHAR(10)  NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    suspended_at       TIMESTAMP,
+    suspension_reason  VARCHAR(500),
     created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMP NOT NULL DEFAULT NOW()
 );
@@ -41,6 +45,42 @@ CREATE TABLE revoked_token_families (
     family_id   VARCHAR(128) PRIMARY KEY,
     revoked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ---------------------------------------------------------
+--  Administración de cuentas (panel /admin)
+-- ---------------------------------------------------------
+-- Solicitud de quien no puede entrar a su cuenta. Si un admin la aprueba se
+-- genera un código de un solo uso; aquí solo se guarda su SHA-256.
+CREATE TABLE recovery_requests (
+    id               SERIAL PRIMARY KEY,
+    user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email            VARCHAR(254) NOT NULL,
+    message          VARCHAR(500) NOT NULL,
+    status           VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    resolution_note  VARCHAR(500),
+    resolved_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    resolved_at      TIMESTAMP,
+    reset_code_hash  VARCHAR(128),
+    reset_expires_at TIMESTAMPTZ,
+    reset_used_at    TIMESTAMPTZ,
+    created_at       TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_recovery_requests_status ON recovery_requests(status);
+CREATE UNIQUE INDEX uq_recovery_pending ON recovery_requests(user_id) WHERE status = 'pending';
+
+-- Bitácora de acciones de los admins. target_user_id NO es FK a propósito:
+-- el registro de un borrado debe sobrevivir al usuario borrado.
+CREATE TABLE admin_audit_log (
+    id              SERIAL PRIMARY KEY,
+    admin_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    admin_email     VARCHAR(254) NOT NULL,
+    action          VARCHAR(30)  NOT NULL,
+    target_user_id  INTEGER,
+    target_email    VARCHAR(254) NOT NULL,
+    details         JSONB,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_admin_audit_target ON admin_audit_log(target_user_id);
 
 -- ---------------------------------------------------------
 --  Hogares y servicios públicos
